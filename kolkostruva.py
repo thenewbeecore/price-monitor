@@ -32,6 +32,7 @@ from urllib.request import Request, urlopen
 import pandas as pd
 
 from categories import CATEGORIES, FOOD_BASKET, GROUPS, group_of
+from chains import CHAIN_MAP, MAX_CATEGORY
 
 URL = "https://www.kolkostruva.bg/opendata_files/{d}.zip"
 COLS = ["city", "store", "name", "code", "cat", "price", "promo"]
@@ -187,6 +188,71 @@ def r(x, nd=2):
     return None if x is None or pd.isna(x) else round(float(x), nd)
 
 
+def build_chains(snaps: dict, days: list, latest: str, names: pd.DataFrame, nat_level: dict) -> list:
+    """One file per store icon: out/chain/<key>.json with that chain's own prices."""
+    (OUT / "chain").mkdir(parents=True, exist_ok=True)
+    written = []
+    for key, (label, members) in CHAIN_MAP.items():
+        filt = {}
+        for d in days:
+            s = snaps[d]
+            sub = s[s["chain"].isin(members) & (s["cat"] <= MAX_CATEGORY)]
+            if len(sub):
+                filt[d] = sub
+        if latest not in filt:
+            print(f"[chain] {key}: not in the latest data - skipped")
+            continue
+        cdays = sorted(filt)
+
+        level = {}
+        for d, s in filt.items():
+            st = s.groupby("cat")["eff"].agg(["median", "count"])
+            level[d] = {int(c): (r(row["median"]), int(row["count"])) for c, row in st.iterrows()}
+
+        idx = {c: {cdays[0]: 100.0} for c in CATEGORIES if c <= MAX_CATEGORY}
+        idx_all = {cdays[0]: 100.0}
+        for prev, cur in zip(cdays, cdays[1:]):
+            per_cat, overall = lfl_change(filt[prev], filt[cur], FOOD_BASKET)
+            for c in idx:
+                idx[c][cur] = idx[c][prev] * (1 + per_cat.get(c, 0.0))
+            idx_all[cur] = idx_all[prev] * (1 + (overall or 0.0))
+
+        changes = {}
+        for lag in (1, 7, 30):
+            base = closest_before(cdays, latest, lag)
+            changes[lag] = lfl_change(filt[base], filt[latest], FOOD_BASKET) if base else ({}, None)
+
+        last = filt[latest].merge(names, on=["chain", "code"], how="left")
+        cats_out = []
+        for cid in sorted(level[latest]):
+            bg, en = CATEGORIES[cid]
+            p, n = level[latest][cid]
+            series = [dict(d=d, p=level[d][cid][0], idx=r(idx[cid][d], 3))
+                      for d in cdays if cid in level[d]][-120:]
+            cur = last[last["cat"] == cid]
+            plausible = cur[cur["eff"] >= 0.6 * p]
+            cheapest = plausible.sort_values("eff").head(5)
+            ch = {f"chg_{lag}d": r(changes[lag][0][cid] * 100) if cid in changes[lag][0] else None
+                  for lag in (1, 7, 30)}
+            cats_out.append(dict(
+                id=cid, name=bg, name_en=en, group=group_of(cid)[0], p=p, n=n,
+                nat=nat_level.get(cid, {}).get("p"), **ch,
+                spark=[x["p"] for x in series[-30:]], series=series,
+                cheapest=[dict(name=x.name, p=r(x.eff), regular=r(x.price),
+                               promo=bool(x.promo_share > 0.5)) for x in cheapest.itertuples()]))
+        out = dict(
+            key=key, label=label, members=members, updated=latest, currency=CURRENCY,
+            basket=dict(index=[dict(d=d, idx=r(idx_all[d], 3)) for d in cdays],
+                        **{f"chg_{lag}d": r(changes[lag][1] * 100) if changes[lag][1] is not None else None
+                           for lag in (1, 7, 30)}),
+            categories=cats_out)
+        (OUT / "chain" / f"{key}.json").write_text(
+            json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        written.append(key)
+    print(f"[chain] wrote {len(written)} chain files")
+    return written
+
+
 def build():
     snaps = load_snapshots()
     if not snaps:
@@ -264,8 +330,9 @@ def build():
 
     food = [c for c in index_cats if c["id"] in FOOD_BASKET]
     movers = [c for c in sorted(food, key=move_size, reverse=True) if move_size(c) >= 0][:10]
+    chain_keys = build_chains(snaps, days, latest, names, level[latest])
     index = dict(
-        updated=latest, currency=CURRENCY, days=days,
+        updated=latest, currency=CURRENCY, days=days, chain_keys=chain_keys,
         chains=int(snaps[latest]["chain"].nunique()),
         products=int(len(snaps[latest])),
         basket=dict(index=[dict(d=d, idx=r(idx_all[d], 3)) for d in days],
