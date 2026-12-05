@@ -1,0 +1,33 @@
+name: fuel-and-ev (MANUAL - do not schedule before Fuelo approves public use)
+on:
+  workflow_dispatch: {}
+  # To run daily AFTER you have written approval from Fuelo, remove the '#':
+  # schedule:
+  #   - cron: "15 7 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: fuel-ev
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FUELO_API_KEY: ${{ secrets.FUELO_API_KEY }}   # Settings > Secrets and variables > Actions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fuel prices (about 12 minutes because of the 5 requests/minute limit)
+        run: python fuel.py update
+      - name: EV tariffs
+        run: python fuel.py ev
+      - name: Commit data
+        run: |
+          git config user.name "price-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data out
+          git diff --cached --quiet || git commit -m "fuel+ev $(date -u +%F)"
+          git push

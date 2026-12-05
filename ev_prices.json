@@ -1,0 +1,56 @@
+{
+  "updated": "2026-11-17",
+  "source": "GoElectric.bg",
+  "currency": "EUR",
+  "demo": false,
+  "networks": {
+    "eldrive": {
+      "label": "Eldrive",
+      "plans": [
+        {"name": "Без абонамент", "name_en": "No subscription", "ac": 0.45, "ac_kw": "7-22 kW", "dc": 0.50, "dc_kw": "24-500 kW", "ultra": "included", "sub": 0},
+        {"name": "SMART", "name_en": "SMART", "ac": 0.33, "dc": 0.38, "ultra": "included", "sub": 4.60},
+        {"name": "PRO", "name_en": "PRO", "ac": 0.30, "dc": 0.30, "ultra": "included", "sub": 9.71}
+      ],
+      "notes": [
+        {"bg": "Таксата за престой е 0.10 € на минута след 15 минути гратисен период.", "en": "Idle fee is 0.10 € per minute after a 15-minute grace period."},
+        {"bg": "SMART се изплаща над около 38 kWh бързо зареждане на месец, PRO над около 64 kWh.", "en": "SMART pays off above ~38 kWh of fast charging a month, PRO above ~64 kWh."}
+      ]
+    },
+    "fines": {
+      "label": "Fines Charging",
+      "plans": [
+        {"name": "Цена по станция", "name_en": "Price per station", "ac": {"min": 0.41, "max": 0.45}, "dc": {"min": 0.39, "max": 0.46}, "ultra": 0.39, "ultra_kw": "480-1000 kW", "sub": 0}
+      ],
+      "notes": [
+        {"bg": "Всяка станция има своя цена. Диапазоните са от проверена извадка станции, не за цялата мрежа.", "en": "Every station has its own price. Ranges come from a sample of checked stations, not the whole network."},
+        {"bg": "Ултрабързата цена е на най-мощната станция в извадката (Trakia 122, Пловдив).", "en": "The ultra-fast price is from the most powerful station in the sample (Trakia 122, Plovdiv)."}
+      ]
+    },
+    "omvmotion": {
+      "label": "OMV eMotion",
+      "plans": [
+        {"name": "Карта на терминал", "name_en": "Card at the terminal", "ac": null, "dc": 0.35, "dc_kw": "50-60 kW", "ultra": 0.39, "ultra_kw": "120-300 kW", "sub": 0}
+      ],
+      "notes": [
+        {"bg": "Само CCS2 (няма AC). Плащане с банкова карта на терминал до зарядното.", "en": "CCS2 only (no AC). Pay by bank card at the terminal next to the charger."}
+      ]
+    },
+    "elfinity": {
+      "label": "Elfinity",
+      "plans": [
+        {"name": "Дневна тарифа", "name_en": "Day tariff", "ac": 0.35, "dc": 0.45, "ultra": null, "sub": 0, "star": true},
+        {"name": "Нощна тарифа", "name_en": "Night tariff", "ac": 0.29, "dc": 0.35, "ultra": null, "sub": 0, "star": true}
+      ],
+      "notes": [
+        {"bg": "Частични данни: операторът не посочва изрично ДДС. Тарифата е обявена само в старата валута и е преизчислена.", "en": "Partial data: the operator does not state VAT explicitly. The tariff is published in the old currency only and was converted."}
+      ]
+    },
+    "ecars": {
+      "label": "eCars",
+      "plans": [],
+      "notes": [
+        {"bg": "В нашия източник няма публикувана цена за тази мрежа.", "en": "Our source has no published price for this network."}
+      ]
+    }
+  }
+}
