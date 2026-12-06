@@ -1,0 +1,26 @@
+name: ev-tariffs (MANUAL - publishes GoElectric-derived data)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: repo-writes
+  cancel-in-progress: false
+jobs:
+  ev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python fuel.py ev
+      - name: Commit data
+        run: |
+          git config user.name "price-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add out
+          git diff --cached --quiet || git commit -m "ev $(date -u +%F)"
+          git pull --rebase --autostash origin main
+          git push

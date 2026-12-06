@@ -1,0 +1,100 @@
+{
+ "date": "2026-12-06",
+ "source": "live",
+ "origin": "euro-lev",
+ "averages": {
+  "a95": 1.43,
+  "diesel": 1.76,
+  "lpg": 0.78,
+  "methane": 1.82
+ },
+ "ranges": {
+  "a95": {
+   "min": 1.37,
+   "max": 1.47
+  },
+  "diesel": {
+   "min": 1.7,
+   "max": 1.79
+  },
+  "lpg": {
+   "min": 0.76,
+   "max": 0.79
+  }
+ },
+ "providers": [
+  {
+   "name": "Dieselor",
+   "logoKey": "dieselor",
+   "a95": 1.39,
+   "diesel": 1.72,
+   "lpg": 0.77,
+   "methane": null
+  },
+  {
+   "name": "Eko",
+   "logoKey": "eko",
+   "a95": 1.47,
+   "diesel": 1.79,
+   "lpg": 0.77,
+   "methane": 2.12
+  },
+  {
+   "name": "Lukoil",
+   "logoKey": "lukoil",
+   "a95": 1.43,
+   "diesel": 1.76,
+   "lpg": 0.78,
+   "methane": 1.35
+  },
+  {
+   "name": "OMV",
+   "logoKey": "omv",
+   "a95": 1.46,
+   "diesel": 1.79,
+   "lpg": null,
+   "methane": null
+  },
+  {
+   "name": "Petrol",
+   "logoKey": "petrol",
+   "a95": 1.43,
+   "diesel": 1.76,
+   "lpg": 0.78,
+   "methane": 1.99
+  },
+  {
+   "name": "Rompetrol",
+   "logoKey": "rompetrol",
+   "a95": 1.46,
+   "diesel": 1.79,
+   "lpg": 0.79,
+   "methane": null
+  },
+  {
+   "name": "Shell",
+   "logoKey": "shell",
+   "a95": 1.47,
+   "diesel": 1.79,
+   "lpg": 0.79,
+   "methane": null
+  },
+  {
+   "name": "Еко Петрол",
+   "logoKey": "ecopetrol",
+   "a95": 1.37,
+   "diesel": 1.7,
+   "lpg": 0.76,
+   "methane": null
+  },
+  {
+   "name": "Круиз",
+   "logoKey": "cruise",
+   "a95": 1.43,
+   "diesel": 1.74,
+   "lpg": 0.76,
+   "methane": null
+  }
+ ],
+ "fetchedAt": "2026-12-06T12:14:15.657Z"
+}
