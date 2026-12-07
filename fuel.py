@@ -1,133 +1,52 @@
 #!/usr/bin/env python3
 """
-Fuel prices from the official Fuelo API  ->  out/fuel.json (+ out/ev.json)
+Fuel prices from the KARAI public API  ->  out/fuel.json   (+ out/ev.json for EV tariffs)
 
-IMPORTANT (licence): Fuelo's API terms (developers.fuelo.net/terms) say the Free plan is
-for development/testing and that public apps may need Fuelo's WRITTEN approval. Do not
-publish the output (public GitHub repo, public app) before you have that approval.
+The ONLY fuel source is  GET https://karai.bg/api/fuel-prices  (free, no key). Their terms
+(karai.bg/danni) allow it if you credit "KARAI" with a link to karai.bg. Use the API only, never
+scrape their pages, call it once a day, and ask them in writing before any commercial use.
+Dieselor is never used. Nothing from Fuelo is used.
 
-Setup:  register at developers.fuelo.net, create a key, then
-        Windows:  set FUELO_API_KEY=fk_live_...        (never put the key in a public repo)
-Usage:  python fuel.py karai     # KARAI public JSON (free, no key, credit "KARAI") + build  <- default source
-        python fuel.py dump      # save the raw KARAI response to data/fuel/karai_raw.json and print its start
-        python fuel.py fetch     # Fuelo API: today's brand averages (~55 requests, ~12 min, needs approval to publish)
-        python fuel.py build     # all snapshots -> out/fuel.json
-        python fuel.py update    # Fuelo fetch + build
-        python fuel.py ev        # check ev_prices.json and copy it to out/ev.json
-KARAI (karai.bg/danni): the API karai.bg/api/fuel-prices may be used freely if you credit "KARAI" with a link to
-karai.bg. Do NOT scrape their web pages. Call it once a day. Ask them in writing before any commercial use.
-The free plan allows 100 requests/day and 5 per minute; the script waits between requests.
-Dieselor is deliberately not in BRANDS and is refused if it ever appears.
+Usage:  python fuel.py karai   # one request to KARAI -> data/fuel/<date>.json, then build out/fuel.json
+        python fuel.py build   # rebuild out/fuel.json from the saved daily snapshots
+        python fuel.py dump    # save the raw KARAI response to data/karai_raw.json and print its start
+        python fuel.py ev      # check ev_prices.json and copy it to out/ev.json
 """
 import argparse
 import datetime as dt
 import json
-import os
+import re
 import shutil
 import sys
-import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-API = "https://api.fuelo.net"
 ROOT = Path(__file__).parent
-SNAPS = ROOT / "data" / "fuel"
+SNAPS = ROOT / "data" / "fuel"          # one JSON per day: YYYY-MM-DD.json
 OUT = ROOT / "out"
 EV_SOURCE = ROOT / "ev_prices.json"
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-# key, unit, name_bg, name_en   (the six columns of the Fuelo price table)
+# key, unit, name_bg, name_en   (the four fuels KARAI publishes)
 FUELS = [
     ("gasoline", "L", "А95", "A95"),
     ("diesel", "L", "Дизел", "Diesel"),
     ("lpg", "L", "Автогаз", "LPG"),
     ("methane", "kg", "Метан", "Methane"),
-    ("dieselplus", "L", "Дизел+", "Diesel+"),
-    ("gasoline98plus", "L", "А98+", "A98+"),
 ]
 
-# icon key (file name in res://icons/forcars/fuel) -> (Fuelo brand id, label)
+# icon key (file name in res://icons/forcars/fuel) -> label shown in the app
 BRANDS = {
-    "eko": (1, "Eko"),
-    "lukoil": (2, "Lukoil"),
-    "omv": (3, "OMV"),
-    "rompetrol": (4, "Rompetrol"),
-    "shell": (5, "Shell"),
-    "petrol": (6, "Petrol"),
-    "kruiz": (18, "Круиз"),
-    "ecopetrol": (219, "Еко Петрол"),
+    "eko": "Eko",
+    "lukoil": "Lukoil",
+    "omv": "OMV",
+    "rompetrol": "Rompetrol",
+    "shell": "Shell",
+    "petrol": "Petrol",
+    "kruiz": "Круиз",
+    "ecopetrol": "Еко Петрол",
 }
-EXCLUDE_WORDS = ("dieselor",)
-GAP_SECONDS = 12.5          # 5 requests per minute on the Free plan
-_last = [0.0]
-
-
-# ----------------------------------------------------------------- API ---
-def api_get(path: str, params: dict = None, key: str = ""):
-    """GET with rate limiting. Returns parsed JSON, or None for 404 (no data)."""
-    url = API + path + (("?" + urlencode(params)) if params else "")
-    for attempt in range(4):
-        wait = GAP_SECONDS - (time.time() - _last[0])
-        if wait > 0:
-            time.sleep(wait)
-        _last[0] = time.time()
-        req = Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
-                                    "User-Agent": "price-monitor/1.0"})
-        try:
-            with urlopen(req, timeout=60) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except HTTPError as e:
-            body = e.read().decode("utf-8", "ignore")
-            if e.code == 404:
-                return None
-            if e.code == 429:
-                pause = min(int(e.headers.get("Retry-After", "30") or 30), 120)
-                print(f"[fuel] 429 rate limit - waiting {pause}s ({body[:80]})")
-                time.sleep(pause + 1)
-                continue
-            raise SystemExit(f"[fuel] API error {e.code} for {path}: {body[:200]}")
-        except URLError as e:
-            print(f"[fuel] network problem ({e}) - retrying")
-            time.sleep(5)
-    raise SystemExit(f"[fuel] giving up on {path}")
-
-
-def fetch_today(key: str, api=api_get) -> Path:
-    brands = api("/v2/brands", {"country": "bg"}, key)
-    names = {b["id"]: b["name"] for b in (brands or {}).get("data", [])}
-    for k, (bid, label) in BRANDS.items():
-        nm = names.get(bid, "?")
-        if any(w in nm.lower() for w in EXCLUDE_WORDS):
-            raise SystemExit(f"[fuel] brand id {bid} ({nm}) is excluded - fix BRANDS")
-        print(f"[fuel] {k}: id {bid} = {nm!r}")
-
-    snap = {"fetched": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-            "national": {}, "brands": {k: {} for k in BRANDS}}
-    for fuel, unit, *_ in FUELS:
-        d = api("/v2/prices/average", {"country": "bg", "fuel": fuel}, key)
-        if d:
-            x = d["data"]
-            snap["national"][fuel] = {"date": x["date"], "p": x["price"], "min": x["min"], "max": x["max"]}
-    for k, (bid, label) in BRANDS.items():
-        for fuel, unit, *_ in FUELS:
-            d = api(f"/v2/brands/{bid}/prices/average", {"fuel": fuel}, key)
-            if d:
-                x = d["data"]
-                snap["brands"][k][fuel] = {"date": x["date"], "p": x["price"], "min": x["min"], "max": x["max"]}
-    dates = [v["date"] for v in snap["national"].values()]
-    for b in snap["brands"].values():
-        dates += [v["date"] for v in b.values()]
-    if not dates:
-        raise SystemExit("[fuel] the API returned no prices")
-    day = max(dates)
-    SNAPS.mkdir(parents=True, exist_ok=True)
-    path = SNAPS / f"{day}.json"
-    path.write_text(json.dumps(snap, ensure_ascii=False, indent=1), encoding="utf-8")
-    n = sum(len(b) for b in snap["brands"].values())
-    print(f"[fuel] {day}: {len(snap['national'])} national + {n} brand prices -> {path}")
-    return path
-
 
 # ----------------------------------------------------------- KARAI source ---
 KARAI_URL = "https://karai.bg/api/fuel-prices"
@@ -257,6 +176,7 @@ def parse_karai(data: dict) -> dict:
     return snap
 
 
+
 def karai_fetch_raw() -> dict:
     req = Request(KARAI_URL, headers={"Accept": "application/json", "User-Agent": "price-monitor/1.0"})
     try:
@@ -281,8 +201,8 @@ def fetch_karai(raw: dict = None) -> Path:
 
 def dump_karai() -> None:
     data = karai_fetch_raw()
-    SNAPS.mkdir(parents=True, exist_ok=True)
-    path = SNAPS / "karai_raw.json"
+    path = ROOT / "data" / "karai_raw.json"       # NOT in data/fuel (that folder is only daily snapshots)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     print(path.read_text(encoding="utf-8")[:1800])
     print(f"... saved to {path}")
@@ -306,32 +226,47 @@ def _pack(series: list, latest_row: dict) -> dict:
             "series": [{"d": d, "p": p} for d, p in series[-120:]]}
 
 
+def load_snapshots() -> dict:
+    """Only files named YYYY-MM-DD.json that really contain a snapshot are used."""
+    snaps = {}
+    for f in sorted(SNAPS.glob("*.json")):
+        if not DAY_RE.match(f.stem):
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            print(f"[fuel] skipping unreadable {f.name}")
+            continue
+        if isinstance(d, dict) and "national" in d and "brands" in d:
+            snaps[f.stem] = d
+        else:
+            print(f"[fuel] skipping {f.name}: not a snapshot")
+    return snaps
+
+
 def build_fuel() -> Path:
-    files = sorted(SNAPS.glob("*.json"))
-    if not files:
-        raise SystemExit("[fuel] no snapshots - run `fetch` first")
-    snaps = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in files}
+    snaps = load_snapshots()
+    if not snaps:
+        raise SystemExit("[fuel] no snapshots - run `python fuel.py karai` first")
     days = sorted(snaps)
     latest = days[-1]
     cur = snaps[latest]
-    karai = cur.get("source") == "karai"
-    present = set(cur.get("national", {}))
-    for b in cur.get("brands", {}).values():
+    present = set(cur["national"])
+    for b in cur["brands"].values():
         present |= set(b)
     out = {"updated": latest, "currency": "EUR", "demo": False,
-           "source": "KARAI Fuel Index" if karai else "Fuelo.net",
-           "source_url": "https://karai.bg/fuel-prices" if karai else "https://fuelo.net",
+           "source": "KARAI Fuel Index", "source_url": "https://karai.bg/fuel-prices",
            "fuels": [{"key": k, "unit": u, "name": bg, "name_en": en} for k, u, bg, en in FUELS if k in present],
            "national": {}, "brands": {}}
     for fuel, *_ in FUELS:
-        series = [(d, snaps[d]["national"][fuel]["p"]) for d in days if fuel in snaps[d].get("national", {})]
+        series = [(d, snaps[d]["national"][fuel]["p"]) for d in days if fuel in snaps[d]["national"]]
         if fuel in cur["national"]:
             out["national"][fuel] = _pack(series, cur["national"][fuel])
-    for k, (bid, label) in BRANDS.items():
+    for k, label in BRANDS.items():
         prices = {}
         for fuel, *_ in FUELS:
             series = [(d, snaps[d]["brands"][k][fuel]["p"]) for d in days
-                      if fuel in snaps[d].get("brands", {}).get(k, {})]
+                      if fuel in snaps[d]["brands"].get(k, {})]
             if fuel in cur["brands"].get(k, {}):
                 prices[fuel] = _pack(series, cur["brands"][k][fuel])
         out["brands"][k] = {"label": label, "prices": prices}
@@ -360,23 +295,16 @@ def build_ev() -> Path:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["karai", "dump", "fetch", "build", "update", "ev"])
+    ap.add_argument("cmd", choices=["karai", "build", "dump", "ev"])
     a = ap.parse_args()
     if a.cmd == "karai":
         fetch_karai()
         build_fuel()
-        return
-    if a.cmd == "dump":
-        dump_karai()
-        return
-    if a.cmd in ("fetch", "update"):
-        key = os.environ.get("FUELO_API_KEY", "").strip()
-        if not key:
-            sys.exit("Set the FUELO_API_KEY environment variable first (see the top of this file).")
-        fetch_today(key)
-    if a.cmd in ("build", "update"):
+    elif a.cmd == "build":
         build_fuel()
-    if a.cmd == "ev":
+    elif a.cmd == "dump":
+        dump_karai()
+    elif a.cmd == "ev":
         build_ev()
 
 
